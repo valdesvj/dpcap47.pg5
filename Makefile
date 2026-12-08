@@ -2,19 +2,20 @@
 # DPCAP47 - DP station-keeping capability (after DNV-ST-0111 level 1) for the SwissMicros DM42n (DMCP5 .pg5)
 # Based on the SwissMicros DMCP5_SDK Makefile (BSD-3), as HP47, ZX47, Chess 47, NAV47, TERM47 and GB47
 ######################################
-# make              build/DPCAP47.pg5 (loads on DMCP5 3.57 and later: interface 3.17)
+# make              build/DPCAP47.pg5 (DMCP5 3.58: interface 18); make IFC=17 for DMCP5 3.57
 # make test         the engine's checks on the PC (test/dptest.c)
 # make table F=x.DPV   the level 1 analysis of a vessel file, as a table, on the PC
 # make lpcheck     the allocation against an exact LP, every direction, case and Beaufort number (scipy)
 # make pc [F=x.DPV]  the PC program (GTK 4): DNV level 1, level 2, ABS SKP side by side
 # make pccheck     the PC program's methods checked (level 1 the same as the calculator's)
 # make sim          the PC simulator (build/sim/sim); make shots: its screens -> build/sim/run/*.png
+# make sheet        docs/screens-l2.png from make shots (the semisub at level 2)
 
 TARGET    = DPCAP47
 BUILD_DIR = build
 PYTHON   ?= python3
 PYTHON_GTK ?= python3
-IFC      ?= 17
+IFC      ?= 18
 
 CC      = arm-none-eabi-gcc
 AS      = arm-none-eabi-gcc -x assembler-with-cpp
@@ -96,15 +97,19 @@ pccheck: lib
 S = $(BUILD_DIR)/sim
 sim:
 	mkdir -p $(S)
-	gcc -O2 -g -w '-D__packed=__attribute__((__packed__))' '-D__weak=__attribute__((weak))' -DDPCAP47_SIM \
+	gcc -std=gnu11 -O2 -g -w '-D__packed=__attribute__((__packed__))' '-D__weak=__attribute__((weak))' -DDPCAP47_SIM \
 	    -Itest/sim -Isrc -o $(S)/sim test/sim/sim.c src/main.c src/dpcap.c -lm
 
 shots: sim
 	sh test/shots.sh $(S) $(PYTHON)
+
+# docs/screens-l2.png: the semisub at level 2, from make shots
+sheet:
+	$(PYTHON) tools/sheet.py $(S)/run docs/screens-l2.png
 
 clean:
 	-rm -fR $(BUILD_DIR)
 
 -include $(wildcard $(BUILD_DIR)/.dep/*)
 
-.PHONY: all test table lpcheck lib pc pccheck sim shots clean
+.PHONY: all test table lpcheck lib pc pccheck sim shots sheet clean

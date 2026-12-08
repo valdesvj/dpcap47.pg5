@@ -1,0 +1,72 @@
+# DPCAP47 vessel file: a MADE-UP semi-submersible, 90 m x 90 m, six azimuths. Not any real vessel, not model tests.
+# Two pontoons (y -35 and +35 m), six columns, the deck box on top; operating draught 20 m.
+# bowdeg=90: no bow. DPCAP47 draws her as a box on LIVE (NAV47 DP OPS too, with the helideck forward).
+name=EXAMPLE SEMISUB
+lpp=90
+b=90
+t=20
+afw=3200        # wind: the deck box and the columns above the water, ahead and abeam (m2)
+alw=3200
+xlw=0
+alc=1800        # current: the pontoons and the columns below the water, from the side (m2); B T = 1800 ahead
+xlc=0
+los=90
+xlos=0
+bowdeg=90
+gen=1,8000
+gen=2,8000
+gen=3,8000
+# thr=NAME,TYPE,x,y,kW,kN,group,fzFrom,fzTo,OPTS,D,z
+# three on each pontoon, forward, middle, aft; a redundancy group a pair
+thr=AZ1,AZD,38,-35,3800,0,1,0,0,,3.8,0
+thr=AZ2,AZD,38,35,3800,0,1,0,0,,3.8,0
+thr=AZ3,AZD,0,-35,3800,0,2,0,0,,3.8,0
+thr=AZ4,AZD,0,35,3800,0,2,0,0,,3.8,0
+thr=AZ5,AZD,-38,-35,3800,0,3,0,0,,3.8,0
+thr=AZ6,AZD,-38,35,3800,0,3,0,0,,3.8,0
+
+# DNV-ST-0111 level 2: her own coefficients (DPCAP47 on the calculator and the PC, and NAV47 DP OPS read them).
+# MADE UP to show the format: a square hull pushed the same way from every side. Replace them with your model tests' or CFD's.
+# The force on her in her axes (x ahead, y starboard), from dir (0 ahead, clockwise); 0..180, the other side mirrored.
+# cw=dir,Cx,Cy,Cn wind: Fx = q AF Cx, Fy = q AL Cy, Mz = q AL Lpp Cn
+cw=0,-0.950,-0.000,0.000
+cw=15,-0.918,-0.246,0.000
+cw=30,-0.823,-0.475,0.000
+cw=45,-0.672,-0.672,0.000
+cw=60,-0.475,-0.823,0.000
+cw=75,-0.246,-0.918,0.000
+cw=90,-0.000,-0.950,0.000
+cw=105,0.246,-0.918,0.000
+cw=120,0.475,-0.823,0.000
+cw=135,0.672,-0.672,0.000
+cw=150,0.823,-0.475,0.000
+cw=165,0.918,-0.246,0.000
+cw=180,0.950,-0.000,0.000
+# cc=dir,Cx,Cy,Cn current: Fx = q B T Cx, Fy = q ALC Cy, Mz = q ALC Lpp Cn
+cc=0,-0.700,-0.000,0.000
+cc=15,-0.676,-0.181,0.000
+cc=30,-0.606,-0.350,0.000
+cc=45,-0.495,-0.495,0.000
+cc=60,-0.350,-0.606,0.000
+cc=75,-0.181,-0.676,0.000
+cc=90,-0.000,-0.700,0.000
+cc=105,0.181,-0.676,0.000
+cc=120,0.350,-0.606,0.000
+cc=135,0.495,-0.495,0.000
+cc=150,0.606,-0.350,0.000
+cc=165,0.676,-0.181,0.000
+cc=180,0.700,-0.000,0.000
+# cd=dir,Cx,Cy,Cn wave drift: Fx = rho g Hs^2 Lpp Cx, Fy = .. Lpp Cy, Mz = .. Lpp^2 Cn
+cd=0,-0.0250,-0.0000,0.0000
+cd=15,-0.0241,-0.0065,0.0000
+cd=30,-0.0217,-0.0125,0.0000
+cd=45,-0.0177,-0.0177,0.0000
+cd=60,-0.0125,-0.0217,0.0000
+cd=75,-0.0065,-0.0241,0.0000
+cd=90,-0.0000,-0.0250,0.0000
+cd=105,0.0065,-0.0241,0.0000
+cd=120,0.0125,-0.0217,0.0000
+cd=135,0.0177,-0.0177,0.0000
+cd=150,0.0217,-0.0125,0.0000
+cd=165,0.0241,-0.0065,0.0000
+cd=180,0.0250,-0.0000,0.0000

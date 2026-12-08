@@ -2,10 +2,10 @@
 
 **DPCAP47.pg5** is a stand-alone DMCP5 program written in C for the SwissMicros **DM42n**. It computes a dynamic
 positioning vessel's **station-keeping capability** on the calculator itself, following the frame of
-**DNV-ST-0111 level 1**:
+**DNV-ST-0111 level 1**, and **level 2** when the vessel file has her own wind, current and wave drift coefficients:
 
 - the capability plot (the limiting wind all round, intact and after the worst single failure)
-- the **DP Capability-L1 (A, B, C, D)** numbers
+- the **DP Capability-L1 (A, B, C, D)** numbers, or **DP Capability-L2** with the vessel's own tables
 - a live view where you turn the weather, raise the wind and switch thrusters off, and watch each thruster's use and
   whether she holds
 - a map of the limiting wind for every direction and every current from 0 to 2 m/s
@@ -15,8 +15,11 @@ Part of the "47" family of projects (almanac47, chess47.pg5, nav47.pg5, hp47.pg5
 
 ![DPCAP47 screens](docs/screens.png)
 
-> **Version 0.7: it opens on the vessel page and computes only when asked (ENTER); EXIT stops a computation.** Everything here runs on the PC (`make test`,
-> `make lpcheck`, `make shots`). The DM42n's speed, and printing over IR, are still to be seen.
+![DPCAP47 0.8: a semisub at DNV level 2](docs/screens-l2.png)
+
+> **Version 0.8: DNV level 2 on the calculator.** A vessel file with `cw=`, `cc=` and `cd=` tables is computed with
+> her own coefficients, as the PC program does: **DP Capability-L2**. A semisub (`bowdeg=90`) is drawn as a box.
+> It needs **DMCP5 3.58**. Everything here runs on the PC (`make test`, `make lpcheck`, `make pccheck`, `make shots`). The DM42n's speed, and printing over IR, are still to be seen.
 
 > **Not for class, contracts or operations.** DPCAP47 follows DNV-ST-0111 (Edition December 2021) level 1 section
 > by section (see [What follows the standard](#what-follows-the-standard)), but it is not DNV's software and is not
@@ -32,7 +35,7 @@ Part of the "47" family of projects (almanac47, chess47.pg5, nav47.pg5, hp47.pg5
 
 At the start DPCAP47 writes `/DPCAP47/EXAMPLE.DPV`, then runs the level 1 analysis of the example vessel. The time it
 took is shown under the numbers. To return to Free42 or C47: **EXIT → 4 setup → System**, or use **RESET+F1**.
-DPCAP47 needs DMCP5 3.57 or later.
+DPCAP47 0.8 needs **DMCP5 3.58** (interface 18). For DMCP5 3.57, build it with `make IFC=17`.
 
 ## The pages
 
@@ -43,14 +46,21 @@ DPCAP47 needs DMCP5 3.57 or later.
 | F3 | **LIVE** | The vessel, the weather's arrow and each thruster's force. UP/DOWN turn the weather 10°. + − change the wind by 1 m/s, × ÷ by 0.1. Keys 1–9 switch a thruster off and on, `.` fails the next redundancy group, 0 restores all. **ENTER finds the limiting wind for this direction, live.** |
 | F4 | **MAP** | ENTER computes the limiting wind for 36 directions × 17 currents (0 to 2 m/s): 612 searches. Black means the vessel cannot hold even at Beaufort 0, white means it holds at 11. |
 | F5 | **VESL** | The vessel file: the hull, the areas, and each thruster with the thrust left after the losses. |
-| F6 | **PRINT** | 1 or ENTER writes two files to `/DPCAP47`: a table (`DNV-L1.CSV` or `ABS-SKP.CSV`, one row a direction, opens in a spreadsheet) and a report (`.RTF`, opens in Word or LibreOffice). 2 saves the full-screen plot as a picture in `/SCREENS`. 3 prints to an HP 82240 over IR (untested on a printer). |
+| F6 | **PRINT** | 1 or ENTER writes two files to `/DPCAP47`: a table (`DNV-L1.CSV`, `DNV-L2.CSV` or `ABS-SKP.CSV`, one row a direction, opens in a spreadsheet) and a report (`.RTF`, opens in Word or LibreOffice). 2 saves the full-screen plot as a picture in `/SCREENS`. 3 prints to an HP 82240 over IR (untested on a printer). |
 | EXIT | menu | 1 load a vessel file, 2 write the example, 3 use the example, 4 setup (time, USB disk, System), 5 about, **6 the method (DNV / ABS)**, **7 the ABS current (0.5–3 kn)**, **8 the ABS margin (0–30 %)**, F6 OFF. |
 
-**Two methods.** On PLOT and TABLE, the `.` key switches between **DNV-ST-0111 level 1** and **ABS SKP** (also
-EXIT → 6). The calculator remembers the choice.
+**Two methods.** On PLOT and TABLE, the `.` key switches between **DNV-ST-0111** (level 1, or level 2 with the
+vessel's tables) and **ABS SKP** (also EXIT → 6). The calculator remembers the choice.
 - **ABS PLOT** shows the intact envelope and the worst-case failure (dashed), and SKP(a, b, c, d).
 - **ABS TABLE** shows each direction's limiting wind: intact, (b) the least effective thruster lost, (c) the most
   effective thruster lost, (d) the worst group lost.
+
+**DNV level 2.** When the vessel file has `cw=`, `cc=` or `cd=` lines (see [below](#level-2-the-vessels-own-coefficients)),
+DPCAP47 uses them in place of level 1's wind, current and wave drift formulas (3.5–3.7). A force without a table keeps
+the formula. Thrust, its losses and the dynamic factor 1.25 stay as level 1. The pages then say **L2**: the plot
+**DP Capability-L2**, the VESL page which tables were read, the menu *DNV-ST-0111 L2 (own tables)*, and PRINT writes
+`DNV-L2.CSV` and `.RTF`. ABS SKP keeps its own forces, as on the PC. The calculator gives the PC program's level 2
+numbers at a factor of 1.25 (`make pccheck`).
 
 The ABS winds are 1-min means and DNV's are 10-min means. The ABS calculation is the same as the PC program's (`make
 pccheck` compares them).
@@ -114,12 +124,31 @@ Each `thr=` line (DNV-ST-0111 Table A-3):
 - `EXAMPLE.DPV`: a DSV with tunnels, a bow azimuth, two aft azimuths and a skeg.
 - `PSV.DPV`: a supply vessel with two CPP propellers and rudders.
 - `EXAMPLE-L2.DPV`: the DSV with level 2 tables.
+- `SEMISUB.DPV`: a 90 × 90 m semi-submersible, six azimuths in three pairs, with level 2 tables. `bowdeg=90`: no bow,
+  so LIVE and the plot draw her as a box.
 
 None of them is a real vessel.
 
+### Level 2: the vessel's own coefficients
+
+```
+# cw=dir,Cx,Cy,Cn   wind:    Fx = q AF Cx,  Fy = q AL Cy,  Mz = q AL Lpp Cn     q = 1/2 rho_air V^2
+# cc=dir,Cx,Cy,Cn   current: Fx = q B T Cx, Fy = q ALC Cy, Mz = q ALC Lpp Cn    q = 1/2 rho_w Vc^2
+# cd=dir,Cx,Cy,Cn   drift:   Fx = rho g Hs^2 Lpp Cx, Fy = .. Lpp Cy, Mz = .. Lpp^2 Cn
+cw=0,-0.85,0,0
+cw=90,-0.02,-0.98,-0.03
+cw=180,0.72,0,0
+```
+
+The force on the vessel in her axes (x ahead, y to starboard; a head wind has Cx < 0), for weather from `dir`
+(0 ahead, clockwise). Values between two directions are interpolated in a straight line. A table given only for
+0–180° is mirrored to the other side. Up to 73 directions a table. The numbers come from model tests or CFD; the
+examples' tables are made up to show the format.
+
 ## What follows the standard
 
-DPCAP47 follows **DNV-ST-0111, Edition December 2021, Section 3 (DP capability level 1)**:
+DPCAP47 follows **DNV-ST-0111, Edition December 2021, Section 3 (DP capability level 1)**. At level 2
+it replaces 3.5–3.7 with the vessel's own tables and keeps everything else below:
 
 | Section | What DPCAP47 does |
 |---|---|
@@ -167,8 +196,8 @@ calculator's numbers. It then puts other methods next to it:
 
 | Method | What it uses |
 |---|---|
-| **DNV L1 (calculator)** | The calculator's engine and numbers, unchanged. |
-| **DNV L2** | Table 2-1 and the vessel's **own coefficient tables** (`cw=`, `cc=`, `cd=` in the vessel file), with the dynamic factor you choose. Gives DP Capability-L2 (A, B, C, D). |
+| **DNV L1 (calculator)** | The calculator's engine and numbers, unchanged (what the calculator shows for a file without tables). |
+| **DNV L2** | Table 2-1 and the vessel's **own coefficient tables** (`cw=`, `cc=`, `cd=` in the vessel file), with the dynamic factor you choose. Gives DP Capability-L2 (A, B, C, D). At 1.25 these are the calculator's level 2 numbers. |
 | **DNV L2-site** | A site's own weather (`site=wind,Hs,Tp` lines and `sitecur=`). Plots only, no numbers, as in the standard. |
 | **ABS SKP** | The ABS DPS Guide's North Sea wind–wave table (1-min mean wind) and a fixed current (1.5 kn by default). It adds a 20 % margin on the weather and the ABS bollard pull from the propeller diameters. The result is SKP(a, b, c, d, e, f): the % of directions the vessel holds intact, after losing the least and the most effective single thruster, and after the worst-case failure, at current e and location f. |
 
@@ -196,7 +225,7 @@ make pc F=vessels/EXAMPLE-L2.DPV           # the program; or: python3 tools/dpca
 ```
 
 `vessels/EXAMPLE-L2.DPV` is the example DSV with **made-up** level 2 tables and site weather, to show the format.
-The calculator reads the same file and skips the PC-only lines.
+The calculator reads the same file: the tables (level 2 at 1.25) but not the site's weather (level 2-site is the PC's).
 
 ### Where the formulas come from
 
@@ -231,11 +260,13 @@ The calculator reads the same file and skips the PC-only lines.
 
 ```bash
 cd ~/opt/dpcap47.pg5
-make                          # build/DPCAP47.pg5 (needs arm-none-eabi-gcc)
-make test                     # the engine's checks on the PC
+make                          # build/DPCAP47.pg5 for DMCP5 3.58 (needs arm-none-eabi-gcc); make IFC=17 for 3.57
+make test                     # the engine's checks on the PC (level 2 included)
+make pccheck                  # the PC program's methods; the calculator's level 2 = the PC's
 make lpcheck                  # the allocation against an exact LP (python3 + scipy)
 make table F=vessels/PSV.DPV  # a vessel file's analysis as a table, on the PC
 make shots                    # the PC simulator's screens -> build/sim/run/*.png
+make sheet                    # docs/screens-l2.png from the shots
 ```
 
 ## Credits and license
