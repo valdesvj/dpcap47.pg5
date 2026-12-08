@@ -91,6 +91,22 @@ site = M.Extras("site=5,1,5\nsite=10,2.5,7\nsite=15,4,8.5\nsite=20,5.5,10\nsite=
 st = M.dnv_l2(v, site, 1.25, site=True)
 check(st.numbers is None and all(0 <= x <= 40 for x in st.cases[0].winds), "level 2-site: plots only; " + st.summary)
 
+# 6. the calculator's level 2 (C, dp_l2) is the PC's (Python): EXAMPLE-L2.DPV's own tables, factor 1.25
+t2txt = open(os.path.join(root, "vessels", "EXAMPLE-L2.DPV")).read()
+v2, ex2 = E.parse(t2txt), M.Extras(t2txt)
+t0 = time.time()
+cl2 = E.analyse_l2_c(v2, t2txt)
+t1 = time.time()
+pl2 = M.dnv_l2(v2, ex2, 1.25)
+dw = max(abs(cl2.wind[0][h] - pl2.cases[0].winds[h]) for h in range(E.NHEAD))
+cn = (cl2.A, cl2.B, cl2.C, cl2.D)
+pn = tuple(-1 if x is None else x for x in pl2.numbers)
+check(cn == pn and dw < 0.15, "the calculator's level 2 = the PC's: %s, (%d, %d, %d, %d) on the calculator, intact winds "
+      "within %.3f m/s (%.2f s)" % (pl2.summary, cl2.A, cl2.B, cl2.C, cl2.D, dw, t1 - t0))
+check(E.force_l1(v2, E.table21()[7], 90) == E.force_l1(v2, E.table21()[7], 90) and
+      abs(E.force_l1(v2, E.table21()[7], 90)[1] - M.weather_force(v2, None, E.table21()[7], 90, 1.25)[1]) < 1e-2,
+      "after it, the C's force is level 1 again")
+
 for r in (l1, l2, ab):
     print("  %-26s %s" % (r.method, r.summary))
 print("all ok" if not fails else "%d FAILED" % fails)

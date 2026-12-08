@@ -229,6 +229,8 @@ int lcd_toggleFontT(int nr);
 #define DISP_POWER_CHECK        24
 #define DISP_FLASH_CONNECT_USB  26
 //#define DISP_FAILBOOT           27
+#define DISP_SERMON_CONNECT_USB 28
+#define DISP_SERMON_ACTIVE      29
 // ----
 
 
@@ -357,12 +359,12 @@ typedef struct {
 
 // ----------------------------------
 
-#define PLATFORM_VERSION "3.57"
+#define PLATFORM_VERSION "3.58"
 
 // System interface version
 #define PLATFORM_IFC_CNR   3
-#ifndef PLATFORM_IFC_VER               /* Chess 47: make USB=sercon builds with 18 (DMCP5 3.58's serial console) */
-#define PLATFORM_IFC_VER  17
+#ifndef PLATFORM_IFC_VER               /* DPCAP47: DMCP5 3.58 (interface 18); make IFC=17 for 3.57 */
+#define PLATFORM_IFC_VER  18
 #endif
 
 // STATIC_ASSERT ...
@@ -412,6 +414,7 @@ void no_region();
 
 // ==== RESET values
 #define NO_SPLASH_MAGIC         0xEACE7362
+#define PROD_DIAG3_MAGIC        0xEBDE7373
 #define ALLOC_FAIL_MAGIC        0x363EACE7
 #define CLEAN_RESET_MAGIC       0x3EACE736
 #define RUN_DMCP_MAGIC          0x3CE7EA37
@@ -429,10 +432,58 @@ void set_reset_state_file(const char * str);
 // ==== USB functions
 int switch_usb_powered_freq();
 int usb_powered();
-void usb_acm_on();
 int usb_is_on();
 void usb_turn_off();
+
+// -- Old USB serial interface
+int usb_acm_on();
 void acm_puts(const char *str);
+
+// -- USB serial interface
+
+#define USIN_CHAN_CNT              4     // Number of input channels allocated
+#define USIN_CHAN_SIZE           256     // Single channel buffer (FIFO) size
+#define USIN_MAX_READLINES        16     // Max. number of lines supported in input buffer
+
+#define US_OVERFLOW_CHAR       '\x0f'    // Character at end of the line when buffer overflow occurs
+#define US_LINEEND_CHAR          '\n'    // End of line character
+#define US_CHAN0_CHAR          '\x10'    // Channel ID for channel 0, other channel IDs sequentially follow
+#define US_MAX_CHANS              11     // Theoretical limit of serial console protocol
+
+// Value to read data
+#define SER_IOCTL_READ     ((int)(1<<31))
+
+// Return value indicating unknown operation
+#define SER_IOCTL_INVALID  ((int)(1<<31))
+
+// USB serial ioctl ops
+#define SERIO_IS_ENABLED         0x01    // (RW) Serial console on/off
+#define SERIO_IS_ACTIVE          0x02    // (R)  Enabled and USB connected -> active
+#define SERIO_IS_CONNECTED       0x03    // (R)  Client connected, 
+
+#define SERIO_LINE_READY         0x08    // (R) val=channel, Line is ready in input channel
+#define SERIO_LINE_LENGTH        0x09    // (R) val=channel, Line length if line is ready, 0 otherwise
+
+#define SERIO_SEND_PRINTF        0x10    // (RW) Send printf output to serial console
+#define SERIO_SEND_LCD           0x11    // (RW) Send LCD contents over serial console
+#define SERIO_SEND_KEYS          0x12    // (RW) Send key scan changes to serial console
+#define SERIO_SEND_IR            0x13    // (RW) Send IR traffic over serial console
+
+
+// USB serial input channels
+#define US_ICHAN_KEY              0
+#define US_ICHAN_SYS              1
+// USB serial output channels
+#define US_OCHAN_SYS              0
+#define US_OCHAN_PRINTF           1
+
+
+void usb_serial_write(uint8_t chan_nr, const char* buf, int len);
+void usb_serial_puts(uint8_t chan_nr, const char* str);
+int usb_serial_read_line(uint8_t chan_nr, uint8_t *buf, int buflen, uint8_t *is_overflow);
+int usb_serial_ioctl(int op, int val);
+
+//----------------------------------
 
 // Aux buf
 #define AUX_BUF_SIZE (5*512)
@@ -566,6 +617,7 @@ extern const smenu_t   MID_PROD_DIAG2; // Production diagnostic screen - selftes
 extern const smenu_t         MID_DMCP; // Top level system menu
 extern const smenu_t   MID_BASE_SETUP; // System setup menu
 extern const smenu_t     MID_BAD_KMAP; // Bad keymap menu
+extern const smenu_t   MID_ADMCON_DIS; // Disable Adm-con (DMCP console) menu
 
 
 // --------------------------------
@@ -618,6 +670,14 @@ extern const smenu_t     MID_BAD_KMAP; // Bad keymap menu
 #define MI_KMAP_DMCP       225
 
 #define MI_KBD_HW_TEST     226
+#define MI_ADMCON          227
+
+#define MI_SERCON_ONOFF    229
+#define MI_SERCON_PRINTF   230
+
+#define MI_ADMCON_DIS      233
+#define MI_USB_MENU        234
+
 // --------------------------------
 
 
@@ -798,6 +858,7 @@ int run_menu_item_sys(uint8_t line_id);
 #define KEY_SCREENSHOT 44
 #define KEY_SH_UP      45
 #define KEY_SH_DOWN    46
+#define KEY_SETUP_MENU 47
 
 #define KEY_DOUBLE_RELEASE 99
 
@@ -966,6 +1027,23 @@ int sys_last_key();
 // Aux file
 void make_date_filename(char * str, const char * dir, const char * ext);
 
+
+// ---------------------------
+// Flashing
+// ---------------------------
+
+// Enable flashing
+void sys_flashing_init();
+// Disable flashing
+void sys_flashing_finish();
+
+// Expects address and size aligned with flash block size
+// Returns 0 on success
+int sys_flash_erase_block(void* start_addr, uint32_t size);
+
+// Expects destination address and size are multiples of 8
+// Returns 0 on success
+int sys_flash_write_block(void* dst_addr, uint8_t * src_buf, uint32_t size);
 
 
 // ---------------------------

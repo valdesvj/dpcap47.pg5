@@ -1,4 +1,4 @@
-/* dpcap.h - DPCAP47: DP station-keeping capability after DNV-ST-0111 (Edition December 2021), level 1.
+/* dpcap.h - DPCAP47: DP station-keeping capability after DNV-ST-0111 (Edition December 2021), level 1 and level 2.
  * Plain C, no DMCP: the same file runs on the DM42n, in the PC tests and in the PC program (libdpcap.so).
  * Copyright (C) 2026 Victor Valdes - GPL-3.0-or-later.
  *
@@ -86,6 +86,23 @@ typedef struct {
   uint32_t solves, iters;
 } Result;
 
+/* DNV-ST-0111 level 2: the vessel's own coefficient tables (cw= cc= cd= in the vessel file), as the PC program
+   (tools/dpcap/methods.py, Extras and weather_force). Each line dir,Cx,Cy,Cn; given for 0..180 only, the other side is
+   mirrored (Cx, -Cy, -Cn); linear between the points. With dp_l2 set, dp_force uses a table where there is one, and
+   level 1's formula where not; dp_force_parts stays level 1, and so does the ABS method. About 3.5 KB: the heap. */
+#define DP_L2_MAXP 73
+typedef struct { int n; float dir[DP_L2_MAXP], c[DP_L2_MAXP][3]; } DpL2T;
+typedef struct { DpL2T t[3]; } DpL2;    /* wind, current, wave drift */
+extern const DpL2 *dp_l2;               /* the tables in use; NULL (the start): level 1 */
+int   dp_l2_parse(const char *text, DpL2 *l2);   /* the tables in a vessel file: a bit each (1 wind, 2 current, 4 drift) */
+int   dp_l2_bits(const DpL2 *l2);       /* the same bits for parsed tables; NULL: 0 */
+/* the tables of a vessel file into dp_l2 (on the heap, kept only if there are any); NULL: level 1 again.
+   The bits as dp_l2_parse; -1: no memory (level 1) */
+int   dp_l2_set(const char *text);
+/* table k's force (0 wind, 1 current, 2 drift; kN, kNm) x 1: wind q AF Cx, q AL Cy, q AL Lpp Cn (q = rho_air V^2 / 2);
+   current q B T Cx, q ALC Cy, q ALC Lpp Cn (q = rho_w Vc^2 / 2); drift rho g Hs^2 (Lpp Cx, Lpp Cy, Lpp^2 Cn) */
+void  dp_l2_force(const Vessel *v, const DpL2 *l2, const Env *e, float from_deg, int k, float o[3]);
+
 /* a thruster's possible forces: a union of convex pieces (DNV 3.10, 3.11: rudders, forbidden zones, flushing) */
 #define MAXP 8
 #define MAXV 44
@@ -109,7 +126,7 @@ int   dp_parse(Vessel *v, const char *text, char *err, int errn);   /* 0 ok */
 void  dp_example(Vessel *v);
 void  dp_prepare(Vessel *v);           /* the nominal and effective thrust (3.9), the rudders (3.10) */
 Env   dp_env_wind(float wind);         /* Table 2-1 between its steps (Hs, Tp, current by the wind) */
-void  dp_force(const Vessel *v, const Env *e, float from_deg, float tau[3]);   /* 3.5 - 3.7, x the dynamic factor */
+void  dp_force(const Vessel *v, const Env *e, float from_deg, float tau[3]);   /* 3.5 - 3.7 (or dp_l2), x the dynamic factor */
 void  dp_force_parts(const Vessel *v, const Env *e, float from_deg, float out[9]);   /* wind, current, waves; x 1 */
 void  dp_vent(const Vessel *v, const Env *e, float from_deg, float beta[MAX_THR]);   /* 3.9.4, a thruster */
 const Region *dp_regions(const Vessel *v, uint32_t mask);   /* the sets, for the working thrusters in mask */
@@ -148,5 +165,5 @@ float dp_abs_limit(const Vessel *v, uint32_t mask, float from, float cur_ms, flo
 void  dp_abs(const Vessel *v, float cur_kn, float margin, AbsResult *r, void (*progress)(int, int));
 
 /* the sizes of the structures, so a program on the PC (ctypes) can check its copy of them */
-int   dp_sizeof(int what);             /* 0 Thruster, 1 Vessel, 2 Alloc, 3 Result, 4 Env, 5 AbsResult, 6 Region */
+int   dp_sizeof(int what);             /* 0 Thruster, 1 Vessel, 2 Alloc, 3 Result, 4 Env, 5 AbsResult, 6 Region, 7 DpL2 */
 #endif

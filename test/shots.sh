@@ -14,6 +14,17 @@ test -f simdisk/DPCAP47/EXAMPLE.DPV || { echo "shots: the example vessel file wa
 test -s simdisk/DPCAP47/DNV-L1.CSV -a -s simdisk/DPCAP47/DNV-L1.RTF || { echo "shots: no report files"; exit 1; }
 test -s print.pbm || { echo "shots: nothing printed"; exit 1; }
 grep -q "method=1" simdisk/DPCAP47/DPCAP47.CFG || { echo "shots: the method was not saved"; exit 1; }
+# level 2 and a semisub: vessels/SEMISUB.DPV (its own cw= cc= cd= tables, bowdeg 90: a box on LIVE), loaded from the menu
+rm -f simdisk/DPCAP47/DPCAP47.CFG
+cp ../../../vessels/SEMISUB.DPV simdisk/DPCAP47/
+DPCAP47_FILE=/DPCAP47/SEMISUB.DPV timeout 120 ../sim WAIT:300 EXIT WAIT:200 1 F5 SNAP:semi_vessel \
+    F1 ENTER SNAP:semi_plot F2 SNAP:semi_table F3 ENTER SNAP:semi_live 3 SNAP:semi_live_off 3 \
+    F4 ENTER SNAP:semi_map F6 1 EXIT WAIT:200 SNAP:semi_menu 5 SNAP:semi_about EXIT EXIT || exit 1
+test -s simdisk/DPCAP47/DNV-L2.CSV || { echo "shots: no level 2 report"; exit 1; }
+grep -q "level 2 (own tables: wind current drift)" simdisk/DPCAP47/DNV-L2.CSV || { echo "shots: the report is not level 2"; exit 1; }
+for n in semi_menu semi_vessel semi_plot semi_table semi_live semi_live_off semi_map semi_about; do
+  $PY ../../../test/sim/render.py $n $n.png || exit 1
+done
 for n in start ask plot plot_full plot_kn plot_kn_small table table2 live live_limit live_off live_fail map0 map vessel printed menu about back \
          abs_plot abs_table; do
   $PY ../../../test/sim/render.py $n $n.png || exit 1

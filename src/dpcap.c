@@ -1,6 +1,8 @@
 /* dpcap.c - DPCAP47's engine: DNV-ST-0111 (Edition December 2021) level 1, and the ABS SKP method.
  * Copyright (C) 2026 Victor Valdes - GPL-3.0-or-later. See dpcap.h for the axes (y to starboard: DNV's y is to port).
  *
+ * DNV-ST-0111 level 2: dp_l2, the vessel's own wind, current and drift coefficient tables in place of 3.5 - 3.7
+ *   (thrust, losses and the dynamic factor as level 1; the PC program lets you choose the factor).
  * DNV-ST-0111 level 1, section by section:
  *   2.2, Table 2-1  the environment a DP capability number; 2.4.4 counted up from the lowest; 2.4.6 10 degrees;
  *                   2.5 A B C D; 2.4.7 the worst single failure, the lowest a heading across the redundancy groups
@@ -111,9 +113,120 @@ void dp_force_parts(const Vessel *v, const Env *e, float from, float o[9]) {
   }
 }
 
+/* ------------------------------------------------------------------ level 2: the vessel's own tables */
+const DpL2 *dp_l2;
+
+static int l2_key(const char *s) {
+  if ((s[0] | 32) != 'c') return -1;
+  int c = s[1] | 32, k = c == 'w' ? 0 : c == 'c' ? 1 : c == 'd' ? 2 : -1;
+  if (k < 0) return -1;
+  s += 2;
+  while (*s == ' ' || *s == '\t') s++;
+  return *s == '=' ? k : -1;
+}
+
+int dp_l2_parse(const char *text, DpL2 *l2) {
+  memset(l2, 0, sizeof *l2);
+  const char *p = text;
+  while (*p) {
+    char line[160];
+    int k = 0;
+    while (*p && *p != '\n') { if (k < (int)sizeof line - 1) line[k++] = *p; p++; }
+    if (*p) p++;
+    line[k] = 0;
+    char *h = strchr(line, '#');
+    if (h) *h = 0;
+    char *s = line;
+    while (*s == ' ' || *s == '\t') s++;
+    int t = l2_key(s);
+    if (t < 0) continue;
+    s = strchr(s, '=') + 1;
+    float f[4];
+    int n = 0, bad = 0;
+    for (;;) {                                         /* exactly four numbers, as the PC program takes them */
+      char *e;
+      float x = strtof(s, &e);
+      if (e == s) { bad = 1; break; }
+      if (n < 4) f[n] = x;
+      n++;
+      while (*e == ' ' || *e == '\t' || *e == '\r') e++;
+      if (*e == ',') { s = e + 1; continue; }
+      if (*e) bad = 1;
+      break;
+    }
+    if (bad || n != 4) continue;
+    DpL2T *T = &l2->t[t];
+    float d = wrap360(f[0]);
+    int i = 0;
+    while (i < T->n && T->dir[i] != d) i++;            /* the same direction again: the last one counts */
+    if (i == T->n) { if (T->n >= DP_L2_MAXP) continue; T->n++; }
+    T->dir[i] = d; T->c[i][0] = f[1]; T->c[i][1] = f[2]; T->c[i][2] = f[3];
+  }
+  for (int t = 0; t < 3; t++) {
+    DpL2T *T = &l2->t[t];
+    if (!T->n) continue;
+    float mx = 0;
+    for (int i = 0; i < T->n; i++) if (T->dir[i] > mx) mx = T->dir[i];
+    if (mx <= 180) {                                   /* 0..180 given: the other side mirrored */
+      int n0 = T->n;
+      for (int i = 0; i < n0 && T->n < DP_L2_MAXP; i++)
+        if (T->dir[i] > 0 && T->dir[i] < 180) {
+          T->dir[T->n] = 360 - T->dir[i];
+          T->c[T->n][0] = T->c[i][0]; T->c[T->n][1] = -T->c[i][1]; T->c[T->n][2] = -T->c[i][2]; T->n++;
+        }
+    }
+    for (int i = 1; i < T->n; i++)                     /* by direction */
+      for (int j = i; j > 0 && T->dir[j - 1] > T->dir[j]; j--) {
+        float a = T->dir[j]; T->dir[j] = T->dir[j - 1]; T->dir[j - 1] = a;
+        for (int q = 0; q < 3; q++) { a = T->c[j][q]; T->c[j][q] = T->c[j - 1][q]; T->c[j - 1][q] = a; }
+      }
+  }
+  return dp_l2_bits(l2);
+}
+
+int dp_l2_bits(const DpL2 *l2) {
+  int b = 0;
+  if (l2) for (int t = 0; t < 3; t++) if (l2->t[t].n) b |= 1 << t;
+  return b;
+}
+
+int dp_l2_set(const char *text) {
+  static DpL2 *own;
+  dp_l2 = NULL;
+  if (!text) { free(own); own = NULL; return 0; }
+  if (!own && !(own = malloc(sizeof *own))) return -1;
+  int b = dp_l2_parse(text, own);
+  if (b) dp_l2 = own;
+  else { free(own); own = NULL; }
+  return b;
+}
+
+static void l2_coef(const DpL2T *T, float d, float c[3]) {   /* linear between the points, round the circle */
+  d = wrap360(d);
+  int hi = 0;
+  while (hi < T->n && T->dir[hi] <= d) hi++;
+  int lo = hi - 1;
+  float dl, dh;
+  if (lo < 0) { lo = T->n - 1; dl = T->dir[lo] - 360; } else dl = T->dir[lo];
+  if (hi >= T->n) { hi = 0; dh = T->dir[0] + 360; } else dh = T->dir[hi];
+  float t = dh != dl ? (d - dl) / (dh - dl) : 0;
+  for (int q = 0; q < 3; q++) c[q] = T->c[lo][q] + t * (T->c[hi][q] - T->c[lo][q]);
+}
+
+void dp_l2_force(const Vessel *v, const DpL2 *l2, const Env *e, float from, int k, float o[3]) {
+  float c[3], q;
+  o[0] = o[1] = o[2] = 0;
+  if (!l2 || k < 0 || k > 2 || !l2->t[k].n) return;
+  l2_coef(&l2->t[k], from, c);
+  if (k == 0) { q = 0.5f * RHO_AIR * e->wind * e->wind / 1000; o[0] = q * v->afw * c[0]; o[1] = q * v->alw * c[1]; o[2] = q * v->alw * v->lpp * c[2]; }
+  else if (k == 1) { q = 0.5f * RHO_W * e->cur * e->cur / 1000; o[0] = q * v->b * v->t * c[0]; o[1] = q * v->alc * c[1]; o[2] = q * v->alc * v->lpp * c[2]; }
+  else { q = RHO_W * G * e->hs * e->hs / 1000; o[0] = q * v->lpp * c[0]; o[1] = q * v->lpp * c[1]; o[2] = q * v->lpp * v->lpp * c[2]; }
+}
+
 void dp_force(const Vessel *v, const Env *e, float from, float tau[3]) {
   float o[9];
   dp_force_parts(v, e, from, o);
+  if (dp_l2) for (int k = 0; k < 3; k++) if (dp_l2->t[k].n) dp_l2_force(v, dp_l2, e, from, k, o + 3 * k);
   tau[0] = dp_dyn * (o[0] + o[3] + o[6]);
   tau[1] = dp_dyn * (o[1] + o[4] + o[7]);
   tau[2] = dp_dyn * (o[2] + o[5] + o[8]);
@@ -712,7 +825,8 @@ void dp_map(const Vessel *v, uint32_t mask, float *map, void (*progress)(int, in
         TYPE TUN AZI AZD PROP; kW: MCR brake power in DP; kN: nominal thrust if known (0: from kW and D)
         OPTS: R rudder, C CPP, D ducted, I rounded tunnel inlet, B broken inlet, P pod, X contra-rotating
         D propeller diameter (m), z above the base line (m), Ar rudder area behind the propeller (m2), k1 (1.1)
-     cw= cc= cd= site= sitecur=                        the PC's level 2 data: read by tools/dpcap, skipped here */
+     cw=dir,Cx,Cy,Cn  cc=..  cd=..                     level 2 tables: read by dp_l2_parse (and tools/dpcap)
+     site= sitecur=                                    a site's weather: the PC's level 2-site, skipped here */
 static char *trim(char *s) {
   while (*s == ' ' || *s == '\t') s++;
   char *e = s + strlen(s);
@@ -819,7 +933,7 @@ int dp_parse(Vessel *v, const char *text, char *err, int errn) {
       v->nthr++;
     }
     else if (ieq(key, "cw") || ieq(key, "cc") || ieq(key, "cd") || ieq(key, "site") || ieq(key, "sitecur")) {
-      /* the PC's level 2 data (coefficient tables, a site's weather): not used here */
+      /* level 2 data: the tables are read by dp_l2_parse, a site's weather only by the PC program */
     }
     else { snprintf(err, (size_t)errn, "line %d: %s?", ln, key); return -1; }
   }
@@ -865,6 +979,7 @@ int dp_sizeof(int what) {
   case 3: return (int)sizeof(Result);
   case 5: return (int)sizeof(AbsResult);
   case 6: return (int)sizeof(Region);
+  case 7: return (int)sizeof(DpL2);
   default: return (int)sizeof(Env);
   }
 }
@@ -928,9 +1043,10 @@ void dp_abs_prepare(Vessel *v, float cur) {
 static int abs_held(const Vessel *v, uint32_t mask, float w, float from, float cur, float margin, Alloc *a) {
   Env e = dp_env_abs(w, cur);
   float keep = dp_dyn, tau[3];
-  dp_dyn = 1 + margin;
+  const DpL2 *l2 = dp_l2;                /* ABS SKP: the formulas, never the tables (as the PC program) */
+  dp_dyn = 1 + margin; dp_l2 = NULL;
   dp_force(v, &e, from, tau);
-  dp_dyn = keep;
+  dp_dyn = keep; dp_l2 = l2;
   tau[0] = -tau[0]; tau[1] = -tau[1]; tau[2] = -tau[2];
   return dp_alloc(v, mask, tau, a, dp_maxit);
 }

@@ -95,6 +95,7 @@ def _load():
     lib.dp_vent.argtypes = [C.POINTER(Vessel), C.POINTER(Env), C.c_float, C.c_float * MAX_THR]
     lib.dp_alloc_b.argtypes = [C.POINTER(Vessel), C.c_uint32, C.c_float * 3, C.POINTER(Alloc), C.c_int,
                                C.POINTER(C.c_float)]
+    lib.dp_l2_set.argtypes = [C.c_char_p]
     lib.dp_regions.argtypes = [C.POINTER(Vessel), C.c_uint32]
     lib.dp_regions.restype = C.POINTER(Region)
     for i, s in enumerate((Thruster, Vessel, Alloc, Result, Env, AbsResult, Region)):
@@ -186,6 +187,17 @@ def regions(v, mask):
 def analyse_l1(v):
     r = Result()
     lib.dp_analyse(C.byref(v), C.byref(r), None)
+    return r
+
+
+def analyse_l2_c(v, text):
+    """The calculator's level 2 (C): the file's cw= cc= cd= tables, factor 1.25 (for the checks)."""
+    r = Result()
+    lib.dp_l2_set(text.encode())
+    try:
+        lib.dp_analyse(C.byref(v), C.byref(r), None)
+    finally:
+        lib.dp_l2_set(None)
     return r
 
 

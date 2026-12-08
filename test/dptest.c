@@ -332,6 +332,69 @@ int main(int argc, char **argv) {
   CHECK(mono && agree < 0.3f, "the map: more current never more wind; at 0.75 m/s within %.2f m/s of the envelope (%.3f s)",
         agree, tm);
 
+  /* 11. level 2: tables made from level 1's own forces give level 1; the file's tables are read and mirrored */
+  {
+    static DpL2 l2;
+    static char txt[20000];
+    int n = 0;
+    for (int d = 0; d < 360; d += 5) {
+      float o[9];
+      Env ew = { 1, 0, 0, 0 };
+      dp_force_parts(&v, &ew, (float)d, o);
+      float qw = 0.5f * 1.226f / 1000;
+      n += sprintf(txt + n, "cw=%d,%.9g,%.9g,%.9g\ncc=%d,%.9g,%.9g,%.9g\n", d, o[0] / (qw * v.afw), o[1] / (qw * v.alw),
+                   o[2] / (qw * v.alw * v.lpp), d, (double)0, (double)0, (double)0);
+    }
+    int bits = dp_l2_parse(txt, &l2);
+    Result r1, r2;
+    dp_l2 = NULL; dp_analyse(&v, &r1, NULL);
+    dp_l2 = &l2;  dp_analyse(&v, &r2, NULL);
+    float tau1[3], tau2[3], worst = 0;
+    Env e8 = DP_TABLE[8];
+    e8.cur = 0;                                                      /* the current table is zeros: tested below */
+    for (int h = 0; h < 360; h += 5) {
+      dp_l2 = NULL; dp_force(&v, &e8, (float)h, tau1);
+      dp_l2 = &l2;  dp_force(&v, &e8, (float)h, tau2);
+      for (int q = 0; q < 3; q++) { float d = fabsf(tau1[q] - tau2[q]) / (fabsf(tau1[q]) + 1); if (d > worst) worst = d; }
+    }
+    /* the current table all zero: the current's force goes; the wind's stays (5 degree steps, linear between) */
+    dp_l2 = &l2;
+    Env cur = { 0, 0, 0, 1 };
+    dp_force(&v, &cur, 90, tau2);
+    int zero_cur = fabsf(tau2[0]) + fabsf(tau2[1]) + fabsf(tau2[2]) < 1e-6f;
+    CHECK(bits == 3 && zero_cur && worst < 1e-4f, "level 2: wind tables made from 3.5 give level 1's force within %.1e "
+          "(a current table of zeros: no current force)", worst);
+    /* the analysis with the wind table and no current table = level 1 */
+    dp_l2_parse(txt, &l2); l2.t[1].n = 0;
+    dp_analyse(&v, &r2, NULL);
+    int same = r1.A == r2.A && r1.B == r2.B && r1.C == r2.C && r1.D == r2.D;
+    float dw = 0;
+    for (int h = 0; h < NHEAD; h++) { float d = fabsf(r1.wind[0][h] - r2.wind[0][h]); if (d > dw) dw = d; }
+    CHECK(same && dw < 0.3f, "level 2 with level 1's wind as a table: the same numbers, wind limits within %.2f m/s", dw);
+    /* mirroring, 0..180 given; a repeated direction: the last one; a bad line skipped */
+    DpL2 m;
+    int b2 = dp_l2_parse("cd=0,1,0,0\ncd=90,0,2,3\nCD = 90 , 0, 1, 1  # again\ncd=180,-1,0,0\ncd=45,1,2\ncw=x,1,2,3\n", &m);
+    float o[3];
+    Env hs1 = { 0, 1, 8, 0 };
+    dp_l2_force(&v, &m, &hs1, 270, 2, o);
+    float qd = 1026.0f * 9.81f / 1000;
+    CHECK(b2 == 4 && m.t[2].n == 4 && fabsf(o[1] + qd * v.lpp) < 1e-2f && fabsf(o[2] + qd * v.lpp * v.lpp) < 1,
+          "level 2 tables: 0..180 mirrored (270: Cy -1, Cn -1), the last of a repeated direction, bad lines skipped");
+    /* ABS SKP stays on the formulas, as the PC program */
+    float a1, a2;
+    Alloc aa;
+    memset(&aa, 0, sizeof aa);
+    dp_l2 = NULL; a1 = dp_abs_limit(&v, dp_case_mask(&v, 0), 90, 0.77f, 0.2f, &aa);
+    l2.t[1].n = 0; for (int i = 0; i < l2.t[0].n; i++) l2.t[0].c[i][1] *= 3;  /* three times the side wind */
+    dp_l2 = &l2;  a2 = dp_abs_limit(&v, dp_case_mask(&v, 0), 90, 0.77f, 0.2f, &aa);
+    dp_number(&v, dp_case_mask(&v, 0), 90, &aa);
+    Result r3; dp_analyse(&v, &r3, NULL);
+    dp_l2 = NULL;
+    CHECK(a1 == a2 && r3.wind[0][9] < r1.wind[0][9] - 3, "ABS SKP ignores the tables (%.1f m/s both); DNV level 2 with "
+          "three times the side wind: beam limit %.1f m/s (level 1 %.1f)", a1, r3.wind[0][9], r1.wind[0][9]);
+    CHECK(dp_sizeof(7) == (int)sizeof(DpL2), "dp_sizeof(7): the level 2 tables, %d bytes", dp_sizeof(7));
+  }
+
   double t0 = now();
   dp_analyse(&v, &r0, NULL);
   double dt = now() - t0;

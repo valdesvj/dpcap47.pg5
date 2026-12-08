@@ -300,6 +300,9 @@ void printer_advance_buf(int what) {
 
 void wait_for_key_press(void) { if (key_empty()) exit(0); key_pop(); }
 void sys_sleep(void) {
+  /* a key taken by key_pop while read_key was in use, and nobody reads the keys any more (a file picked from the
+     menu): on the calculator it is let go, here it would stay held for ever */
+  if (cur1 && !event && !rk) { cur1 = cur2 = 0; hold = 0; }
   if (done()) { fprintf(stderr, "script done\n"); exit(0); }
   if (getenv("SIM_DEBUG")) fprintf(stderr, "sleep: st %x cur1 %d hold %d gap %d event %d rk %d qpos %d nq %d spos %d/%d\n", (unsigned)(ST(STAT_PGM_END) ? 1 : 0) | (ST(STAT_SUSPENDED) ? 2 : 0), cur1, hold, gap, event, rk, qpos, nq, spos, nscript);
   uint32_t t = timer_ms ? timer_ms : 20;

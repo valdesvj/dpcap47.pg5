@@ -1,6 +1,7 @@
 /*
  * DPCAP47 for the SwissMicros DM42n (DMCP5 native program, .pg5): DP station-keeping capability, after
- * DNV-ST-0111 level 1, computed on the calculator.
+ * DNV-ST-0111 level 1, or level 2 with the vessel file's own coefficient tables (cw= cc= cd=), computed on the
+ * calculator.
  * (C) 2026 Victor Valdes (valdes.vj@gmail.com) - GPL-3.0-or-later
  *
  * The pages, on the soft keys as in Chess 47 and NAV47:
@@ -46,7 +47,9 @@ static uint32_t res_ms, map_ms, map_solves;
 static int res_mhz;
 static AbsResult *abs_res;                /* heap: ABS SKP */
 static int stopped;                       /* a computation was stopped with EXIT */
-static int have_abs, method;              /* method 0: DNV-ST-0111 level 1, 1: ABS SKP */
+static int have_abs, method;              /* method 0: DNV-ST-0111 level 1 (level 2 with tables), 1: ABS SKP */
+static int l2bits;                        /* the vessel file's level 2 tables: 1 wind 2 current 4 drift; 0 level 1 */
+#define LVL (l2bits ? 2 : 1)
 static int abs_cur10 = 15, abs_margin = 20;   /* ABS: current in tenths of a knot, margin % */
 static uint32_t abs_ms;
 static char vfile[64] = "";               /* the vessel file, "" = the example built in */
@@ -196,13 +199,15 @@ static void cfg_save(void) {
 static int vessel_load(const char *path) {      /* 0 ok, else msg says why; "" = the example */
   Vessel v;
   char err[48];
-  if (!path[0]) { dp_example(&vessel); vfile[0] = 0; goto fresh; }
+  if (!path[0]) { dp_example(&vessel); vfile[0] = 0; dp_l2_set(NULL); l2bits = 0; goto fresh; }
   char *b;
   int e = read_file(path, &b);
   if (e) { snprintf(msg, sizeof msg, e == -1 ? "cannot read %s" : "too big: %s", path); return -1; }
   e = dp_parse(&v, b, err, sizeof err);
+  if (e) { free(b); snprintf(msg, sizeof msg, "%s", err); return -1; }
+  l2bits = dp_l2_set(b);                    /* level 2: the file's own tables (heap), or none */
+  if (l2bits < 0) { l2bits = 0; strcpy(msg, "no memory for the level 2 tables: level 1"); }
   free(b);
-  if (e) { snprintf(msg, sizeof msg, "%s", err); return -1; }
   vessel = v;
   snprintf(vfile, sizeof vfile, "%s", path);
 fresh:
@@ -275,7 +280,7 @@ static void compute(void) {
   if (!res) return;
   char s[64];
   sprintf(s, "%d directions x %d cases (intact + groups)", NHEAD, 1 + vessel.ngrp);
-  busy_screen("DPCAP47: level 1 analysis", s);
+  busy_screen(l2bits ? "DPCAP47: level 2 analysis" : "DPCAP47: level 1 analysis", s);
   busy_what = "direction";
   dp_solves = 0;
   t_start = sys_current_ms();
@@ -309,7 +314,7 @@ static int need_result(void) {            /* 1: there is a result to show; else 
   if (have_method()) return 1;             /* nothing is computed unasked: on the DM42n it takes minutes */
   char s[64];
   lcd_clear_buf();
-  bar(method ? "DPCAP47  ABS SKP" : "DPCAP47  DNV-ST-0111 level 1");
+  bar(method ? "DPCAP47  ABS SKP" : l2bits ? "DPCAP47  DNV-ST-0111 level 2" : "DPCAP47  DNV-ST-0111 level 1");
   text(20, 40, vessel.name, 0);
   text(20, 64, stopped ? "The computation was stopped." : "Not computed yet.", 0);
   sprintf(s, "%d directions x %d cases", NHEAD, method ? 1 + vessel.nthr + (vessel.ngrp > 1 ? vessel.ngrp : 0) : 1 + vessel.ngrp);
@@ -336,9 +341,14 @@ static void compute_map(void) {
 /* ------------------------------------------------------------------ PLOT */
 #define WSCALE 36.0f                      /* m/s at the plot's edge */
 
-static void ship_icon(int cx, int cy, int len, float rot) {   /* a hull, bow up (rot 0) */
+static void ship_icon(int cx, int cy, int len, float rot) {   /* a hull, bow up (rot 0); a semisub, a box */
   float L = (float)len / 2, B = L * 0.36f;
   float P[6][2] = { { 0, -L }, { B, -L * 0.45f }, { B, L }, { -B, L }, { -B, -L * 0.45f }, { 0, -L } };
+  if (vessel.bow >= 80 * PI_F / 180) {      /* bowdeg 80 or more: a square, a notch for the bow */
+    L *= 0.7f;
+    float Q[6][2] = { { 0, -L * 0.75f }, { L, -L }, { L, L }, { -L, L }, { -L, -L }, { 0, -L * 0.75f } };
+    memcpy(P, Q, sizeof P);
+  }
   float c = cosf(rot), s = sinf(rot);
   for (int i = 0; i < 5; i++)
     line(cx + (int)lroundf(P[i][0] * c - P[i][1] * s), cy + (int)lroundf(P[i][0] * s + P[i][1] * c),
@@ -427,7 +437,7 @@ static void page_plot_full(void) {         /* the whole screen: F1 again goes ba
     text(4, 24, "ABS SKP", 0);
     sprintf(s, "(%s,%s,%s,%s)", a, b, c, d);
   } else {
-    text(4, 24, "DNV L1", 0);
+    text(4, 24, l2bits ? "DNV L2" : "DNV L1", 0);
     sprintf(s, "(%s,%s,%s,%s)", num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
   }
   text(4, 46, s, 0);
@@ -450,7 +460,7 @@ static void page_plot(void) {
   int x = 212, y = TOP + 2;
   text(4, BOT - 20, knots ? "kn" : "m/s", 0);
   if (method) { abs_panel(x, y); return; }
-  text(x, y, "DP Capability-L1", 0); y += 21;
+  sprintf(s, "DP Capability-L%d", LVL); text(x, y, s, 0); y += 21;
   sprintf(s, "(%s, %s, %s, %s)", num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
   textinv(x + 8, y, s); y += 24;
   sprintf(s, "A bow 30   int  %s", a);  text(x, y, s, 0); y += 19;
@@ -531,6 +541,12 @@ static void page_live(void) {
   /* the hull */
   float L = vessel.lpp / 2, B = vessel.b / 2;
   float P[6][2] = { { L, 0 }, { L * 0.45f, B }, { -L, B * 0.92f }, { -L, -B * 0.92f }, { L * 0.45f, -B }, { L, 0 } };
+  if (vessel.bow >= 80 * PI_F / 180) {      /* a semisub or a barge (bowdeg 80 or more): a box, the bow marked */
+    float Q[6][2] = { { L, 0 }, { L, B }, { -L, B }, { -L, -B }, { L, -B }, { L, 0 } };
+    memcpy(P, Q, sizeof P);
+    int t = cy - (int)lroundf(L * sc);
+    line(cx - 5, t - 3, cx, t - 9, 0); line(cx, t - 9, cx + 5, t - 3, 0);   /* the bow: a mark ahead of the box */
+  }
   for (int i = 0; i < 5; i++)
     line(cx + (int)lroundf(P[i][1] * sc), cy - (int)lroundf(P[i][0] * sc), cx + (int)lroundf(P[i + 1][1] * sc),
          cy - (int)lroundf(P[i + 1][0] * sc), 0);
@@ -646,6 +662,10 @@ static void page_vessel(void) {
   sprintf(s, "wind %s/%s m2 at %s  cur %s m2", fmt(a, vessel.afw, 0), fmt(b, vessel.alw, 0), fmt(c, vessel.xlw, 1),
           fmt(c + 6, vessel.alc, 0));
   text(4, y, s, 0); y += 21;
+  if (l2bits) {
+    sprintf(s, "level 2 tables:%s%s%s", l2bits & 1 ? " wind" : "", l2bits & 2 ? " current" : "", l2bits & 4 ? " drift" : "");
+    text(4, y, s, 0); y += 19;
+  }
   if (vessel.assumed) {                     /* what the file did not give */
     sprintf(s, "assumed:%s%s%s%s", vessel.assumed & VA_LOS ? " Los" : "", vessel.assumed & VA_XLOS ? " xLos" : "",
             vessel.assumed & VA_BOW ? " bow 35" : "", vessel.assumed & VA_CWL ? " CWLaft 1" : "");
@@ -694,9 +714,9 @@ static void print_all(void) {
     sprintf(s, "b %s  c %s  d grp %d", vessel.thr[r->b_thr].name, vessel.thr[r->c_thr].name, r->d_grp); pr_text(s);
     sprintf(s, "margin %d%%, wind 1-min", abs_margin); pr_text(s);
   } else {
-    pr_text("DPCAP47 DNV-ST-0111 L1");
+    sprintf(s, "DPCAP47 DNV-ST-0111 L%d", LVL); pr_text(s);
     snprintf(s, sizeof s, "%s", vessel.name); pr_text(s);
-    sprintf(s, "DP Capability-L1"); pr_text(s);
+    sprintf(s, "DP Capability-L%d", LVL); pr_text(s);
     sprintf(s, "  (%s, %s, %s, %s)", num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d)); pr_text(s);
   }
   pset = px_pr;
@@ -749,12 +769,19 @@ static void ra(const char *f, ...) {
   va_end(ap);
 }
 
+static const char *l2tab(void) {           /* which forces came from the vessel's own tables */
+  static char s[48];
+  if (!l2bits) return "";
+  sprintf(s, " (own tables:%s%s%s)", l2bits & 1 ? " wind" : "", l2bits & 2 ? " current" : "", l2bits & 4 ? " drift" : "");
+  return s;
+}
+
 static void rep_csv(void) {
   char a[12], b[12], c[12], d[12], t[16];
   ra("program,DPCAP47 " PROGRAM_VERSION "\r\nvessel,%s\r\n", vessel.name);
   if (!method) {
-    ra("method,DNV-ST-0111 (Edition December 2021) level 1\r\ndynamic factor,1.25\r\n");
-    ra("DP Capability-L1,%s,%s,%s,%s\r\n", num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
+    ra("method,DNV-ST-0111 (Edition December 2021) level %d%s\r\ndynamic factor,1.25\r\n", LVL, l2tab());
+    ra("DP Capability-L%d,%s,%s,%s,%s\r\n", LVL, num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
     ra("heading_deg,intact_number,intact_wind_ms");
     for (int g = 1; g < res->ncase; g++) ra(",group%d_lost_number,group%d_lost_wind_ms", g, g);
     ra(",wcsf_number,wcsf_wind_ms\r\n");
@@ -797,8 +824,8 @@ static void rep_rtf(void) {
   ra("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fmodern Courier New;}}\\f0\\fs20\r\n");
   ra("{\\b DPCAP47 " PROGRAM_VERSION " - DP station keeping capability}" RL "Vessel: %s" RL, vessel.name);
   if (!method) {
-    ra("Method: DNV-ST-0111 (Edition December 2021), level 1, dynamic factor 1.25" RL);
-    ra("{\\b DP Capability-L1 (%s, %s, %s, %s)}" RL RL, num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
+    ra("Method: DNV-ST-0111 (Edition December 2021), level %d%s, dynamic factor 1.25" RL, LVL, l2tab());
+    ra("{\\b DP Capability-L%d (%s, %s, %s, %s)}" RL RL, LVL, num_s(res->A, a), num_s(res->B, b), num_s(res->C, c), num_s(res->D, d));
     ra("{\\b from   intact        WCSF        ");
     for (int g = 1; g < res->ncase; g++) ra(" grp%d", g);
     ra("}" RL "{\\b deg    no  m/s       no  m/s      (numbers)}" RL);
@@ -834,11 +861,15 @@ static void print_files(void) {
   if (!rep) { strcpy(msg, "no memory for the report"); return; }
   if (!sys_disk_ok()) { free(rep); strcpy(msg, "the disk is not ready"); return; }
   rep_n = 0; rep_csv();
-  write_file(method ? DIR "/ABS-SKP.CSV" : DIR "/DNV-L1.CSV", rep);
+  const char *nm = method ? "ABS-SKP" : l2bits ? "DNV-L2" : "DNV-L1";
+  char path[40];
+  sprintf(path, DIR "/%s.CSV", nm);
+  write_file(path, rep);
   rep_n = 0; rep_rtf();
-  write_file(method ? DIR "/ABS-SKP.RTF" : DIR "/DNV-L1.RTF", rep);
+  sprintf(path, DIR "/%s.RTF", nm);
+  write_file(path, rep);
   free(rep); rep = NULL;
-  snprintf(msg, sizeof msg, "written: " DIR "/%s .CSV .RTF", method ? "ABS-SKP" : "DNV-L1");
+  snprintf(msg, sizeof msg, "written: " DIR "/%s .CSV .RTF", nm);
 }
 
 static void draw(void);
@@ -875,8 +906,9 @@ static void about(void) {
   bar("DPCAP47 " PROGRAM_VERSION);
   int y = TOP + 2;
   static const char *const L[] = {
-    "DP capability: DNV-ST-0111 (Dec 2021) level 1,",
-    "and ABS SKP. (C) 2026 Victor Valdes, GPLv3.",
+    "DP capability: DNV-ST-0111 (Dec 2021) level 1",
+    "and level 2 (cw= cc= cd=), and ABS SKP.",
+    "(C) 2026 Victor Valdes, GPLv3.",
     "Not DNV's or ABS's software, not approved:",
     "not for class, contracts or operations.",
     "Vessel files (.DPV) in " DIR,
@@ -908,16 +940,17 @@ static void menu_run(void) {
     bar("DPCAP47 " PROGRAM_VERSION "  menu      EXIT: back");
     char s[80];
     int y = TOP + 4;
-    snprintf(s, sizeof s, "vessel: %s", vfile[0] ? vfile : "the example (built in)"); text(4, y, s, 0); y += 26;
-    text(4, y, "1 load a vessel file (.DPV)", 0); y += 21;
-    text(4, y, "2 write the example to " EX_FILE, 0); y += 21;
-    text(4, y, "3 use the example", 0); y += 21;
-    text(4, y, "4 setup (time, USB disk, System)", 0); y += 21;
-    text(4, y, "5 about", 0); y += 21;
+    snprintf(s, sizeof s, "vessel: %s", vfile[0] ? vfile : "the example (built in)"); text(4, y, s, 0); y += 22;
+    text(4, y, "1 load a vessel file (.DPV)", 0); y += 20;
+    text(4, y, "2 write the example to " EX_FILE, 0); y += 20;
+    text(4, y, "3 use the example", 0); y += 20;
+    text(4, y, "4 setup (time, USB disk, System)", 0); y += 20;
+    text(4, y, "5 about", 0); y += 20;
     char t[12];
-    sprintf(s, "6 method: %s", method ? "ABS SKP" : "DNV-ST-0111 L1"); text(4, y, s, 0); y += 21;
+    sprintf(s, "6 method: %s", method ? "ABS SKP" : l2bits ? "DNV-ST-0111 L2 (own tables)" : "DNV-ST-0111 L1");
+    text(4, y, s, 0); y += 20;
     sprintf(s, "7 ABS current %s kn   8 ABS margin %d %%", fmt(t, abs_cur10 / 10.0f, 1), abs_margin);
-    text(4, y, s, 0); y += 21;
+    text(4, y, s, 0); y += 20;
     if (msg[0]) textinv(4, y, msg);
     static const char *K[6] = { "", "", "", "", "", "OFF" };
     lcd_draw_menu_keys(K);
